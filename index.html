@@ -1,0 +1,995 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inline Function — 직접 해보는 함수 인라인화 튜토리얼</title>
+  <meta name="description" content="불필요한 간접 호출 계층을 제거해 호출부에 본문을 직접 합치는 'Inline Function' 리팩토링을 추상 시각화로 직접 체험하는 초보자용 인터랙티브 튜토리얼.">
+  <style>
+/* @MX:NOTE: 디자인 토큰 — Swiss 미니멀. AI Slop 방지: 액센트 1색(인디고), 8px 그리드,
+   radius[0,4,8,12], 폰트 4크기/weight 2종. 코드 없는 추상 시각화 전용.
+   출처: step_archive/ref-extract-page.html CSS 변수·수치 차용 (참고 사이트 동일 골격) */
+:root {
+  --bg-surface: #fafafa;
+  --bg-card: #ffffff;
+  --bg-machine: #1a1a2e;
+  --bg-banner: #f0f0ff;
+  --text-primary: #1d1d1f;
+  --text-on-dark: #e5e5e5;
+  --text-secondary: #6b7280;
+  --border-default: #e5e5e5;
+  --color-accent: #4f46e5;
+  --color-accent-hover: #4338ca;
+  --color-accent-active: #3730a3;
+  --highlight-hover: rgba(79, 70, 229, 0.1);
+  --color-success: #16a34a;
+  --color-warning: #d97706;
+  --color-disabled: #9ca3af;
+  --text-on-dark-muted: #9aa7ba;
+  --sp-xs: 8px;
+  --sp-sm: 16px;
+  --sp-md: 24px;
+  --sp-lg: 32px;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --shadow-machine: 0 4px 24px rgba(0,0,0,0.35);
+  --shadow-surface: 0 1px 4px rgba(0,0,0,0.08);
+  --font-ui: "Helvetica Neue", "Segoe UI", Arial, sans-serif;
+  --transition: 0.3s ease-in-out;
+}
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  font-weight: 400;
+  line-height: 1.6;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+}
+.app { max-width: 960px; margin: 0 auto; padding: 0 var(--sp-lg); }
+.sr-only {
+  position: absolute; width: 1px; height: 1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+
+/* ===== 헤더 ===== */
+.app-header {
+  padding: var(--sp-lg) 0 var(--sp-sm);
+  border-bottom: 1px solid var(--border-default);
+}
+.app-header__title { margin: 0; font-size: 32px; font-weight: 600; letter-spacing: -0.01em; }
+.app-header__subtitle { margin: var(--sp-xs) 0 0; font-size: 16px; color: var(--text-secondary); }
+
+/* ===== 진행 표시 ===== */
+.progress {
+  padding: var(--sp-sm) 0;
+  position: sticky; top: 0;
+  background: var(--bg-surface); z-index: 10;
+  border-bottom: 1px solid var(--border-default);
+}
+.progress__dots { display: flex; gap: var(--sp-xs); flex-wrap: wrap; margin-bottom: var(--sp-sm); }
+.progress__dot {
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  background: none; border: none; cursor: pointer; padding: 4px;
+  flex: 1 1 0; min-width: 44px; min-height: 44px;
+  font-family: inherit; color: var(--text-secondary);
+  transition: color var(--transition);
+}
+.progress__dot:hover { color: var(--color-accent); }
+.progress__dot:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.progress__mark {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--border-default);
+  background: var(--bg-card);
+  transition: all var(--transition);
+}
+.progress__dot.is-current .progress__mark { border-color: var(--color-accent); box-shadow: 0 0 0 3px var(--highlight-hover); }
+.progress__dot.is-done .progress__mark { background: var(--color-accent); border-color: var(--color-accent); }
+.progress__dot.is-current .progress__label,
+.progress__dot.is-done .progress__label { color: var(--text-primary); }
+.progress__label { font-size: 14px; }
+.progress__track { height: 8px; background: var(--border-default); overflow: hidden; }
+.progress__fill { height: 100%; background: var(--color-accent); width: 0; transition: width var(--transition); }
+.progress__pct { display: inline-block; margin-top: 4px; font-size: 14px; color: var(--text-secondary); }
+
+/* ===== 스텝 카드 ===== */
+.step-container { padding: var(--sp-lg) 0; }
+.step {
+  background: var(--bg-card);
+  border: 1px solid var(--border-default);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-surface);
+  padding: var(--sp-lg);
+}
+.step__title { font-size: 20px; font-weight: 600; margin: 0 0 var(--sp-sm); }
+.step__lead { margin: 0 0 var(--sp-md); color: var(--text-primary); }
+.callout {
+  border-left: 4px solid var(--color-accent);
+  background: var(--bg-banner);
+  padding: var(--sp-sm);
+  border-radius: var(--r-md);
+  margin: var(--sp-md) 0;
+}
+.callout--success { border-left-color: var(--color-success); background: #f0fdf4; }
+.callout--warn { border-left-color: var(--color-warning); background: #fffbeb; }
+.task__guide {
+  margin: 0 0 var(--sp-md);
+  padding: var(--sp-sm);
+  background: var(--bg-banner);
+  border-radius: var(--r-md);
+  font-size: 14px; line-height: 1.7;
+  color: var(--text-primary);
+}
+
+/* ===== 개념 미니 도식 ===== */
+.concept-mini {
+  display: flex; align-items: center; justify-content: center;
+  gap: var(--sp-sm); flex-wrap: wrap; margin: var(--sp-md) 0;
+}
+.concept-mini__box {
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+  background: var(--bg-machine);
+  padding: var(--sp-sm) var(--sp-sm) var(--sp-sm);
+  box-shadow: var(--shadow-machine);
+  min-width: 160px;
+}
+.concept-mini__box--mod { border-radius: var(--r-lg); border: 2px solid var(--color-accent); }
+.concept-mini__nodes { display: flex; flex-direction: row; align-items: center; gap: 6px; }
+.concept-mini__cap {
+  text-align: center; font-size: 12px; color: var(--text-on-dark-muted);
+  line-height: 1.4; white-space: nowrap;
+}
+.concept-mini__box--mod .concept-mini__cap { color: #c7c2ff; }
+.concept-mini__split { display: flex; flex-direction: column; gap: var(--sp-xs); }
+.concept-mini__arrow { font-size: 24px; color: var(--color-accent); }
+.cm-dot {
+  width: 16px; height: 16px; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; font-size: 12px;
+}
+.cm-dot--plain { background: #5b6470; }
+.cm-dot--pick { background: var(--color-accent); }
+.cm-dot--call { background: transparent; color: var(--color-accent); font-weight: 700; }
+
+/* ===== 정리 그리드 ===== */
+.summary-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: var(--sp-sm); margin: var(--sp-md) 0;
+}
+.summary-card {
+  background: var(--bg-surface); border: 1px solid var(--border-default);
+  border-radius: var(--r-md); padding: var(--sp-sm);
+}
+.summary-card__title { font-size: 14px; font-weight: 600; margin: 0 0 var(--sp-xs); }
+.summary-card__title--do { color: var(--color-success); }
+.summary-card__title--dont { color: #dc2626; }
+.summary-card ul { margin: 0; padding-left: var(--sp-md); }
+.summary-card li { margin-bottom: 4px; font-size: 14px; }
+
+/* ===== 공장 무대 (역방향 — 합쳐넣기) ===== */
+.factory { margin: var(--sp-md) 0; }
+.factory__board {
+  display: grid; grid-template-columns: 1fr 1.4fr;
+  gap: var(--sp-md); align-items: stretch;
+}
+.machine {
+  background: var(--bg-machine); box-shadow: var(--shadow-machine);
+  padding: var(--sp-sm); color: var(--text-on-dark);
+}
+.machine--module {
+  border-radius: var(--r-lg);
+  border: 2px dashed rgba(79,70,229,0.6);
+  display: flex; flex-direction: column;
+}
+.machine--body { border-radius: 0; display: flex; flex-direction: column; }
+.machine--body .teeth { flex: 1 0 auto; align-content: flex-start; }
+.machine__label { font-size: 14px; color: var(--text-on-dark-muted); margin-bottom: var(--sp-sm); }
+.machine__label--tag { color: #c7c2ff; font-weight: 600; }
+
+/* 톱니 */
+.teeth { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-height: 56px; }
+.tooth {
+  width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+  position: relative; transition: transform 0.6s ease, opacity 0.6s ease;
+}
+.tooth::before, .tooth::after {
+  content: ""; position: absolute; inset: 0; margin: auto;
+  background: rgba(255,255,255,0.25);
+}
+.tooth::before { width: 60%; height: 4px; }
+.tooth::after { width: 4px; height: 60%; }
+.tooth--plain { background: #5b6470; animation: spin 6s linear infinite; }
+.tooth--pick {
+  background: var(--color-accent); animation: spin 4s linear infinite;
+  box-shadow: 0 0 0 2px rgba(79,70,229,0.4);
+}
+/* 합치기 전: 작은 기계 노드 맥동 */
+.factory[data-merged="false"] .machine--module .tooth--pick {
+  box-shadow: 0 0 0 2px rgba(79,70,229,0.5), 0 0 12px 2px rgba(79,70,229,0.45);
+  animation: spin 4s linear infinite, glow 2s ease-in-out infinite;
+}
+@keyframes glow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(79,70,229,0.5), 0 0 8px 1px rgba(79,70,229,0.35); }
+  50% { box-shadow: 0 0 0 2px rgba(79,70,229,0.7), 0 0 18px 4px rgba(79,70,229,0.6); }
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 작은 기계 → 큰 기계 이동 애니메이션 (역방향) */
+.machine--module .tooth--pick.is-flying {
+  animation: fly-in 0.7s cubic-bezier(0.4,0,0.2,1) forwards;
+}
+@keyframes fly-in {
+  0%   { transform: translate(0,0) scale(1) rotate(0deg); opacity: 1; }
+  60%  { transform: translate(80px,16px) scale(1.1) rotate(180deg); opacity: 1; width: 32px; margin: 0; }
+  100% { transform: translate(180px,8px) scale(0.2) rotate(360deg); opacity: 0; width: 0; margin: 0 -5px; }
+}
+@keyframes fly-in-down {
+  0%   { transform: translateY(0) scale(1) rotate(0deg); opacity: 1; }
+  60%  { transform: translateY(-40px) scale(1.1) rotate(180deg); opacity: 1; }
+  100% { transform: translateY(-80px) scale(0.2) rotate(360deg); opacity: 0; width: 0; margin: 0 -5px; }
+}
+/* 큰 기계 안착 */
+.tooth--pick.is-settled {
+  animation: drop-in 0.55s cubic-bezier(0.34,1.56,0.64,1) backwards, spin 4s linear infinite 0.55s;
+}
+.teeth--inlined .tooth--pick.is-settled:nth-child(1) { animation-delay: 0s, 0.55s; }
+.teeth--inlined .tooth--pick.is-settled:nth-child(2) { animation-delay: 0.12s, 0.67s; }
+.teeth--inlined .tooth--pick.is-settled:nth-child(3) { animation-delay: 0.24s, 0.79s; }
+@keyframes drop-in {
+  0%   { transform: translateY(-48px) scale(0.4); opacity: 0; }
+  100% { transform: translateY(0) scale(1); opacity: 1; }
+}
+
+/* 호출 자리 깜빡임 */
+.call-slot {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 40px; height: 32px;
+  border: 2px dashed rgba(79,70,229,0.7); border-radius: var(--r-sm);
+  color: var(--color-accent); font-size: 18px;
+  animation: blink-slot 1.2s ease-in-out infinite;
+  flex-shrink: 0;
+}
+.call-slot.is-filled {
+  animation: none;
+  border-style: solid; border-color: var(--color-accent);
+  background: rgba(79,70,229,0.08);
+}
+@keyframes blink-slot { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+
+/* 완료 피드백 */
+.feedback-banner {
+  margin-top: var(--sp-md); padding: var(--sp-sm);
+  background: #f0fdf4; border-left: 4px solid var(--color-success);
+  border-radius: var(--r-md); font-size: 14px; color: #166534; display: none;
+}
+.feedback-banner.is-visible { display: block; }
+
+/* ===== 미니 퀴즈 ===== */
+.quiz {
+  margin-top: var(--sp-lg); padding: var(--sp-sm);
+  background: var(--bg-surface); border: 1px solid var(--border-default);
+  border-radius: var(--r-md);
+}
+.quiz__q { font-weight: 600; margin: 0 0 var(--sp-sm); font-size: 15px; }
+.quiz__options { display: flex; flex-direction: column; gap: var(--sp-xs); }
+.quiz__opt {
+  display: flex; align-items: center; gap: var(--sp-xs);
+  padding: 10px var(--sp-sm);
+  border: 1px solid var(--border-default); border-radius: var(--r-md);
+  cursor: pointer; font-family: inherit; font-size: 15px;
+  background: var(--bg-card); text-align: left; min-height: 44px;
+  transition: background var(--transition), border-color var(--transition);
+}
+.quiz__opt:hover { background: var(--highlight-hover); border-color: var(--color-accent); }
+.quiz__opt:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.quiz__opt.is-correct { background: #f0fdf4; border-color: var(--color-success); color: #166534; }
+.quiz__opt.is-wrong { background: #fef2f2; border-color: #dc2626; color: #991b1b; }
+.quiz__opt:disabled { cursor: default; }
+.quiz__result { margin-top: var(--sp-sm); font-size: 14px; min-height: 20px; font-weight: 600; }
+.quiz__result--correct { color: var(--color-success); }
+.quiz__result--wrong { color: #dc2626; }
+
+/* ===== 버튼 ===== */
+.btn {
+  font-family: inherit; font-size: 16px; font-weight: 600;
+  padding: 12px var(--sp-md); min-height: 44px;
+  border: none; border-radius: var(--r-md);
+  cursor: pointer;
+  transition: background var(--transition), opacity var(--transition);
+}
+.btn--primary { background: var(--color-accent); color: #fff; }
+.btn--primary:hover { background: var(--color-accent-hover); }
+.btn--primary:active { background: var(--color-accent-active); }
+.btn--primary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.btn--primary:disabled { background: var(--color-disabled); cursor: not-allowed; }
+.btn--secondary { background: var(--bg-card); color: var(--color-accent); border: 1px solid var(--color-accent); }
+.btn--secondary:hover { background: var(--highlight-hover); }
+.btn--secondary:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.stage-controls { display: flex; gap: var(--sp-sm); flex-wrap: wrap; margin-top: var(--sp-md); }
+
+/* ===== 점수 ===== */
+.score { text-align: center; margin: var(--sp-lg) 0; }
+.score__badge {
+  width: 88px; height: 88px; border-radius: 50%;
+  margin: 0 auto var(--sp-sm);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--color-success); color: #fff;
+  font-size: 44px; font-weight: 600;
+}
+.score__msg { color: var(--text-primary); max-width: 520px; margin: 0 auto; line-height: 1.7; }
+
+/* ===== 네비 ===== */
+.nav { display: flex; justify-content: space-between; gap: var(--sp-sm); padding: var(--sp-sm) 0 var(--sp-lg); }
+
+/* ===== 반응형 ===== */
+@media (max-width: 767px) {
+  .app { padding: 0 var(--sp-sm); }
+  .app-header__title { font-size: 20px; }
+  .step { padding: var(--sp-sm); }
+  .nav .btn { flex: 1 1 0; }
+  .progress__label { font-size: 12px; }
+  .factory__board { grid-template-columns: 1fr; }
+  .machine--module .tooth--pick.is-flying { animation: fly-in-down 0.7s cubic-bezier(0.4,0,0.2,1) forwards; }
+  .stage-controls .btn { flex: 1 1 0; }
+  .concept-mini { flex-direction: column; }
+  .concept-mini__arrow { transform: rotate(90deg); }
+  .summary-grid { grid-template-columns: 1fr; }
+}
+
+/* ===== 접근성: 모션 최소화 ===== */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .machine--module .tooth--pick.is-flying { opacity: 0.25; transform: none; width: 32px; margin: 0; }
+}
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="app-header">
+      <h1 class="app-header__title">Inline Function</h1>
+      <p class="app-header__subtitle">함수 인라인 — 직접 해보는 리팩토링 튜토리얼</p>
+    </header>
+
+    <div id="progress-container"></div>
+    <div id="step-container" class="step-container"></div>
+
+    <nav class="nav" aria-label="스텝 이동">
+      <button type="button" class="btn btn--secondary" id="nav-prev">← 이전</button>
+      <button type="button" class="btn btn--primary" id="nav-next">다음 →</button>
+    </nav>
+  </main>
+
+  <script>
+/* @MX:NOTE: Inline Function 튜토리얼 — 단일 HTML 인라인 스크립트. 외부 모듈 의존 없음.
+   참고 골격: step_archive/ref-extract-page.html (Extract Function) 동일 아키텍처.
+   역방향 시각화: 작은 기계(합계 내기) 노드가 큰 기계 호출 자리로 합쳐넣어짐. */
+
+// ===== StorageService =====
+class StorageService {
+  #key;
+  constructor(key = 'if-progress') { this.#key = key; }
+  async load() {
+    try { const r = localStorage.getItem(this.#key); return r ? JSON.parse(r) : null; }
+    catch { return null; }
+  }
+  async save(data) {
+    try { localStorage.setItem(this.#key, JSON.stringify(data)); }
+    catch { /* fail-safe */ }
+  }
+  async clear() {
+    try { localStorage.removeItem(this.#key); }
+    catch { /* noop */ }
+  }
+}
+
+// ===== TutorialState =====
+class TutorialState extends EventTarget {
+  #completed; #scores; #storage;
+  constructor(storage) {
+    super();
+    this.#storage = storage;
+    this.#completed = new Set();
+    this.#scores = new Map();
+  }
+  async init() {
+    const data = await this.#storage.load();
+    if (data) {
+      for (const id of (data.completed || [])) this.#completed.add(id);
+      for (const [k, v] of Object.entries(data.scores || {})) this.#scores.set(k, v);
+    }
+  }
+  complete(id, score = 100) {
+    this.#completed.add(id);
+    this.#scores.set(id, score);
+    this.#emitChange();
+    this.save();
+  }
+  isCompleted(id) { return this.#completed.has(id); }
+  save() {
+    this.#storage.save({ completed: [...this.#completed], scores: Object.fromEntries(this.#scores) });
+  }
+  #emitChange() {
+    this.dispatchEvent(new CustomEvent('state:change', { detail: { completed: [...this.#completed] } }));
+  }
+}
+
+// ===== ProgressIndicator =====
+class ProgressIndicator {
+  constructor(stepLabels) { this.labels = stepLabels; this.el = null; this._dotClickCb = null; }
+
+  render(current, completedIdx = new Set()) {
+    const wrap = document.createElement('div');
+    wrap.className = 'progress';
+    wrap.setAttribute('role', 'navigation');
+    wrap.setAttribute('aria-label', '학습 진행 단계');
+    const dots = document.createElement('div');
+    dots.className = 'progress__dots';
+    this.labels.forEach((label, idx) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'progress__dot';
+      btn.dataset.idx = String(idx);
+      btn.setAttribute('aria-label', `${idx + 1}. ${label}`);
+      if (idx === current) btn.classList.add('is-current');
+      if (completedIdx.has(idx)) btn.classList.add('is-done');
+      btn.innerHTML = `<span class="progress__mark" aria-hidden="true"></span><span class="progress__label">${label}</span>`;
+      dots.appendChild(btn);
+    });
+    wrap.appendChild(dots);
+    const track = document.createElement('div');
+    track.className = 'progress__track';
+    const fill = document.createElement('div');
+    fill.className = 'progress__fill';
+    fill.style.width = this.#pct(completedIdx) + '%';
+    track.appendChild(fill);
+    const pctLabel = document.createElement('span');
+    pctLabel.className = 'progress__pct';
+    pctLabel.textContent = this.#pct(completedIdx) + '%';
+    wrap.appendChild(track);
+    wrap.appendChild(pctLabel);
+    this.el = wrap;
+    wrap.addEventListener('click', (e) => {
+      const dot = e.target.closest('.progress__dot');
+      if (dot && this._dotClickCb) this._dotClickCb(Number(dot.dataset.idx));
+    });
+    return wrap;
+  }
+
+  update(current, completedIdx = new Set()) {
+    if (!this.el) return;
+    for (const el of this.el.querySelectorAll('.progress__dot')) {
+      const idx = Number(el.dataset.idx);
+      el.classList.toggle('is-current', idx === current);
+      el.classList.toggle('is-done', completedIdx.has(idx));
+    }
+    const fill = this.el.querySelector('.progress__fill');
+    const pctLabel = this.el.querySelector('.progress__pct');
+    const pct = this.#pct(completedIdx);
+    if (fill) fill.style.width = pct + '%';
+    if (pctLabel) pctLabel.textContent = pct + '%';
+  }
+
+  #pct(completedIdx) { return Math.round(completedIdx.size / this.labels.length * 100); }
+  onDotClick(cb) { this._dotClickCb = cb; }
+}
+
+// ===== StepView =====
+class StepView {
+  constructor(opts = {}) { this.id = opts.id; this.title = opts.title || ''; this.el = null; }
+  render() { throw new Error('render() not implemented'); }
+  onEnter() {}
+  onLeave() {}
+  canAdvance() { return true; }
+}
+
+// ===== step-1: ConceptStep =====
+class ConceptStep extends StepView {
+  constructor() { super({ id: 'concept', title: '개념' }); }
+
+  render() {
+    const root = document.createElement('section');
+    root.className = 'step';
+    root.id = 'step-1';
+
+    root.insertAdjacentHTML('beforeend', `
+      <h2 class="step__title">작은 기계, 합치면 더 단순해질 때</h2>
+      <p class="step__lead">
+        큰 기계 안에 <b>작은 기계</b>를 두면 편리해요. 그런데 어떤 작은 기계는 하는 일이 너무 단순해서,
+        큰 기계가 매번 그걸 <em>부르러 가는 길</em>이 오히려 더 길어질 때가 있어요.
+        그럴 땐 작은 기계의 일을 <b>큰 기계 안에 바로 넣어버리면</b> — 중간 다리가 사라지고 흐름이 곧아집니다.
+      </p>
+      <div class="callout">
+        💡 <b>핵심 질문:</b> 이 작은 기계, 이름을 따로 붙일 만큼 복잡한가요? 아니라면 합쳐넣어요.
+      </div>
+    `);
+
+    /* 추상 미니 도식: 분리 상태 → 합쳐진 상태 */
+    const mini = document.createElement('div');
+    mini.className = 'concept-mini';
+    mini.setAttribute('aria-hidden', 'true');
+    mini.innerHTML = `
+      <div class="concept-mini__split">
+        <div class="concept-mini__box" style="border-radius:0">
+          <div class="concept-mini__nodes">
+            <span class="cm-dot cm-dot--plain"></span>
+            <span class="cm-dot cm-dot--call">✦</span>
+            <span class="cm-dot cm-dot--plain"></span>
+          </div>
+          <div class="concept-mini__cap">호출 자리 있는 큰 기계</div>
+        </div>
+        <div class="concept-mini__box" style="border-radius:12px;border:2px solid var(--color-accent)">
+          <div class="concept-mini__nodes">
+            <span class="cm-dot cm-dot--pick"></span>
+            <span class="cm-dot cm-dot--pick"></span>
+          </div>
+          <div class="concept-mini__cap" style="color:#c7c2ff">「합계 내기」 작은 기계</div>
+        </div>
+      </div>
+      <span class="concept-mini__arrow">➜</span>
+      <div class="concept-mini__box" style="border-radius:0">
+        <div class="concept-mini__nodes">
+          <span class="cm-dot cm-dot--plain"></span>
+          <span class="cm-dot cm-dot--pick"></span>
+          <span class="cm-dot cm-dot--pick"></span>
+          <span class="cm-dot cm-dot--plain"></span>
+        </div>
+        <div class="concept-mini__cap">합쳐진 큰 기계 — 호출 다리 없음</div>
+      </div>
+    `;
+    root.appendChild(mini);
+
+    root.insertAdjacentHTML('beforeend', `
+      <div class="callout callout--warn">
+        <b>배달 앱 사례:</b> 주문 확인 팝업이 딱 한 줄 안내만 보여준다면?
+        버튼 → 팝업 → 확인 세 단계 대신 버튼 하나로 바로 다음 화면으로 이동해요.
+        중간 단계가 너무 단순해서 없애도 되는 것처럼, 함수도 그럴 수 있어요.
+      </div>
+      <p style="color:var(--text-secondary);font-size:14px;margin-top:var(--sp-sm)">
+        다음 화면에서 <b>직접 합쳐넣으며</b> 이 과정을 눈으로 확인해요.
+      </p>
+    `);
+
+    this.el = root;
+    return root;
+  }
+}
+
+// ===== InlineStage (합쳐넣기 시각화) =====
+class InlineStage {
+  constructor() {
+    this.el = null; this.merged = false;
+    this._onChange = null;
+    this._module = null; this._modTeeth = null;
+    this._callSlot = null; this._inlinedRow = null;
+  }
+  onChange(cb) { this._onChange = cb; }
+
+  render() {
+    const root = document.createElement('div');
+    root.className = 'factory';
+    root.dataset.merged = 'false';
+    const board = document.createElement('div');
+    board.className = 'factory__board';
+
+    /* 좌: 작은 기계 */
+    const mod = document.createElement('div');
+    mod.className = 'machine machine--module';
+    mod.innerHTML = `<div class="machine__label machine__label--tag">「합계 내기」 작은 기계</div>`;
+    const modTeeth = document.createElement('div');
+    modTeeth.className = 'teeth';
+    for (let i = 0; i < 3; i++) {
+      const t = document.createElement('span');
+      t.className = 'tooth tooth--pick';
+      t.setAttribute('aria-hidden', 'true');
+      modTeeth.appendChild(t);
+    }
+    mod.appendChild(modTeeth);
+    this._module = mod;
+    this._modTeeth = modTeeth;
+
+    /* 우: 큰 기계 */
+    const body = document.createElement('div');
+    body.className = 'machine machine--body';
+    body.innerHTML = `<div class="machine__label">큰 기계 — 원래 흐름</div>`;
+    const teethRow = document.createElement('div');
+    teethRow.className = 'teeth';
+    for (let i = 0; i < 2; i++) {
+      const t = document.createElement('span');
+      t.className = 'tooth tooth--plain';
+      t.setAttribute('aria-hidden', 'true');
+      teethRow.appendChild(t);
+    }
+    const callSlot = document.createElement('span');
+    callSlot.className = 'call-slot';
+    callSlot.setAttribute('aria-label', '합계 내기 호출 자리 — 합쳐넣을 위치');
+    callSlot.textContent = '✦';
+    teethRow.appendChild(callSlot);
+    this._callSlot = callSlot;
+    for (let i = 0; i < 2; i++) {
+      const t = document.createElement('span');
+      t.className = 'tooth tooth--plain';
+      t.setAttribute('aria-hidden', 'true');
+      teethRow.appendChild(t);
+    }
+    const inlinedRow = document.createElement('span');
+    inlinedRow.className = 'teeth--inlined';
+    inlinedRow.style.display = 'contents';
+    inlinedRow.setAttribute('aria-hidden', 'true');
+    teethRow.appendChild(inlinedRow);
+    this._inlinedRow = inlinedRow;
+    body.appendChild(teethRow);
+
+    board.appendChild(mod);
+    board.appendChild(body);
+    root.appendChild(board);
+    this.el = root;
+    return root;
+  }
+
+  merge() {
+    if (this.merged) return;
+    this.merged = true;
+    this.el.dataset.merged = 'true';
+    for (const t of this._modTeeth.querySelectorAll('.tooth--pick')) {
+      t.classList.add('is-flying');
+    }
+    setTimeout(() => {
+      this._callSlot.classList.add('is-filled');
+      this._callSlot.textContent = '✔';
+      for (let i = 0; i < 3; i++) {
+        const t = document.createElement('span');
+        t.className = 'tooth tooth--pick is-settled';
+        t.setAttribute('aria-hidden', 'true');
+        this._inlinedRow.appendChild(t);
+      }
+      this._module.style.opacity = '0.3';
+      this._module.style.transition = 'opacity 0.4s ease';
+    }, 600);
+    if (this._onChange) this._onChange(true);
+  }
+
+  reset() {
+    if (!this.merged) return;
+    this.merged = false;
+    this.el.dataset.merged = 'false';
+    for (const t of this._modTeeth.querySelectorAll('.tooth--pick')) {
+      t.classList.remove('is-flying');
+    }
+    this._callSlot.classList.remove('is-filled');
+    this._callSlot.textContent = '✦';
+    this._inlinedRow.innerHTML = '';
+    this._module.style.opacity = '';
+    if (this._onChange) this._onChange(false);
+  }
+}
+
+// ===== step-2: InlineStep =====
+class InlineStep extends StepView {
+  constructor(state, onCompleted) {
+    super({ id: 'inline', title: '직접 합쳐보기' });
+    this.state = state;
+    this.onCompleted = onCompleted;
+    this.stage = new InlineStage();
+    this.quizAnswered = false;
+    this.mergedDone = false;
+  }
+
+  render() {
+    const root = document.createElement('section');
+    root.className = 'step';
+    root.id = 'step-2';
+
+    root.insertAdjacentHTML('beforeend', `
+      <h2 class="step__title">직접 합쳐넣기</h2>
+      <p class="step__lead">
+        왼쪽에 <b>「합계 내기」 작은 기계</b>가 있어요.
+        오른쪽 큰 기계에는 그걸 부르는 <b>호출 자리(✦)</b>가 깜빡이고 있어요.
+        버튼을 눌러 작은 기계의 노드를 호출 자리로 <b>합쳐넣으세요</b>.
+      </p>
+      <p class="task__guide">💡 합쳐넣으면 큰 기계 안에서 호출 단계 없이 바로 실행돼요.</p>
+    `);
+
+    root.appendChild(this.stage.render());
+
+    const controls = document.createElement('div');
+    controls.className = 'stage-controls';
+    controls.innerHTML = `
+      <button type="button" class="btn btn--primary" id="inline-btn">🔧 합쳐넣기</button>
+      <button type="button" class="btn btn--secondary" id="undo-btn" hidden>↩ 되돌리기</button>
+    `;
+    root.appendChild(controls);
+
+    const feedback = document.createElement('div');
+    feedback.className = 'feedback-banner';
+    feedback.id = 'inline-feedback';
+    feedback.textContent = '호출 단계가 사라졌어요! 큰 기계가 이제 직접 실행합니다.';
+    root.appendChild(feedback);
+
+    const live = document.createElement('p');
+    live.className = 'sr-only';
+    live.setAttribute('role', 'status');
+    live.setAttribute('aria-live', 'polite');
+    root.appendChild(live);
+
+    const inlineBtn = controls.querySelector('#inline-btn');
+    const undoBtn = controls.querySelector('#undo-btn');
+
+    inlineBtn.addEventListener('click', () => {
+      this.stage.merge();
+      inlineBtn.hidden = true;
+      undoBtn.hidden = false;
+      feedback.classList.add('is-visible');
+      live.textContent = '합쳐넣기 완료. 작은 기계의 노드가 큰 기계 호출 자리로 이동했어요.';
+      this.mergedDone = true;
+      this._checkComplete();
+      // nav 버튼 즉시 갱신 (canAdvance가 true로 바뀌었으므로)
+      if (this.onCompleted) this.onCompleted();
+    });
+    undoBtn.addEventListener('click', () => {
+      this.stage.reset();
+      inlineBtn.hidden = false;
+      undoBtn.hidden = true;
+      feedback.classList.remove('is-visible');
+      live.textContent = '되돌렸어요.';
+      this.mergedDone = false;
+    });
+
+    root.appendChild(this._buildQuiz(live));
+    this.el = root;
+    return root;
+  }
+
+  _buildQuiz(live) {
+    const quiz = document.createElement('div');
+    quiz.className = 'quiz';
+    quiz.innerHTML = `
+      <p class="quiz__q">언제 합쳐넣으면 <em>안</em> 될까요?</p>
+      <div class="quiz__options">
+        <button type="button" class="quiz__opt" data-v="a">작은 기계 이름이 안의 내용보다 더 명확할 때</button>
+        <button type="button" class="quiz__opt" data-v="b">작은 기계가 여러 곳에서 다르게 동작해야 할 때</button>
+        <button type="button" class="quiz__opt" data-v="c">작은 기계가 하는 일이 너무 단순하고 이름 의미가 없을 때</button>
+      </div>
+      <p class="quiz__result" id="quiz-result" aria-live="polite"></p>
+    `;
+    const CORRECT = 'b';
+    const EXPLAIN = {
+      a: '아니에요. 이름이 내용보다 명확하다면 그 이름은 가치 있는 것이에요 — 합치지 마세요.',
+      b: '맞아요! 여러 곳에서 다르게 동작해야 한다면(다형성·재귀) 함수를 남겨야 해요.',
+      c: '아니에요. 이름 의미가 없을 만큼 단순하다면 합쳐넣기 좋은 후보예요.',
+    };
+    quiz.querySelectorAll('.quiz__opt').forEach(btn => {
+      btn.addEventListener('click', () => {
+        if (this.quizAnswered) return;
+        this.quizAnswered = true;
+        const v = btn.dataset.v;
+        const result = quiz.querySelector('#quiz-result');
+        quiz.querySelectorAll('.quiz__opt').forEach(b => { b.disabled = true; });
+        if (v === CORRECT) {
+          btn.classList.add('is-correct');
+          result.className = 'quiz__result quiz__result--correct';
+          result.textContent = '✓ ' + EXPLAIN[v];
+          live.textContent = '정답! ' + EXPLAIN[v];
+        } else {
+          btn.classList.add('is-wrong');
+          result.className = 'quiz__result quiz__result--wrong';
+          result.textContent = '✗ ' + EXPLAIN[v];
+          live.textContent = '오답. ' + EXPLAIN[v];
+        }
+        this._checkComplete();
+      });
+    });
+    return quiz;
+  }
+
+  _checkComplete() {
+    if (this.mergedDone && this.quizAnswered && this.state && !this.state.isCompleted('inline')) {
+      this.state.complete('inline', 100);
+      if (this.onCompleted) this.onCompleted();
+    }
+  }
+
+  canAdvance() { return this.mergedDone || (this.state && this.state.isCompleted('inline')); }
+}
+
+// ===== step-3: SummaryStep =====
+class SummaryStep extends StepView {
+  constructor(state, onRestart) {
+    super({ id: 'summary', title: '정리' });
+    this.state = state;
+    this.onRestart = onRestart;
+  }
+
+  render() {
+    const root = document.createElement('section');
+    root.className = 'step';
+    root.id = 'step-3';
+
+    root.insertAdjacentHTML('beforeend', `
+      <h2 class="step__title">다 둘러봤어요!</h2>
+      <div class="score">
+        <div class="score__badge" aria-hidden="true">✓</div>
+        <p class="score__msg">
+          작은 기계의 노드가 큰 기계 안으로 들어가고, 호출 단계가 사라지는 것을 직접 봤어요.
+          이게 <b>함수 인라인화(Inline Function)</b>의 전부예요.
+        </p>
+      </div>
+      <h3 style="font-size:16px;font-weight:600;margin:0 0 var(--sp-sm)">언제 할까 / 언제 안 할까</h3>
+    `);
+
+    const grid = document.createElement('div');
+    grid.className = 'summary-grid';
+    grid.innerHTML = `
+      <div class="summary-card">
+        <p class="summary-card__title summary-card__title--do">✓ 합쳐넣기 좋을 때</p>
+        <ul>
+          <li>작은 기계 이름이 안의 내용과 별 차이 없을 때</li>
+          <li>한 곳에서만 쓰이고 너무 단순할 때</li>
+          <li>중간 호출 단계가 흐름을 더 복잡하게 만들 때</li>
+        </ul>
+      </div>
+      <div class="summary-card">
+        <p class="summary-card__title summary-card__title--dont">✗ 합치면 안 될 때</p>
+        <ul>
+          <li>작은 기계가 재귀(자기 호출)를 할 때</li>
+          <li>다형성 — 여러 버전으로 동작해야 할 때</li>
+          <li>이름이 안의 내용보다 훨씬 명확할 때</li>
+        </ul>
+      </div>
+    `;
+    root.appendChild(grid);
+
+    root.insertAdjacentHTML('beforeend', `
+      <div class="callout callout--success">
+        <b>연결 고리:</b> "Inline Function"은 "Extract Function"(함수 추출)의 <em>반대</em>예요.
+        추출은 큰 기계에서 떼어내고, 인라인은 작은 기계를 도로 합쳐요.
+        둘 다 흐름을 더 명확히 하는 게 목표예요.
+      </div>
+      <button type="button" class="btn btn--secondary" id="restart-btn" style="margin-top:var(--sp-md)">처음부터 다시</button>
+    `);
+
+    root.querySelector('#restart-btn').addEventListener('click', () => { if (this.onRestart) this.onRestart(); });
+    this.el = root;
+    return root;
+  }
+}
+
+// ===== WizardController =====
+class WizardController {
+  constructor({ steps, state, indicator, mount, nav }) {
+    this.steps = steps; this.state = state; this.indicator = indicator;
+    this.mount = mount; this.nav = nav; this.currentIndex = 0;
+    this.#wireNav();
+  }
+  #wireNav() {
+    this.nav.prev.addEventListener('click', () => this.prev());
+    this.nav.next.addEventListener('click', () => this.next());
+    this.indicator.onDotClick((idx) => { if (idx <= this.#maxReachable()) this.render(idx); });
+  }
+  #completedIdxSet() {
+    const set = new Set();
+    this.steps.forEach((s, i) => { if (this.state.isCompleted(s.id)) set.add(i); });
+    return set;
+  }
+  #maxReachable() {
+    for (let i = 0; i < this.steps.length; i++) {
+      if (!this.steps[i].canAdvance() && !this.state.isCompleted(this.steps[i].id)) return i;
+    }
+    return this.steps.length - 1;
+  }
+  render(stepIndex) {
+    const idx = Math.max(0, Math.min(stepIndex, this.steps.length - 1));
+    const prev = this.steps[this.currentIndex];
+    if (prev && idx !== this.currentIndex && prev.onLeave) prev.onLeave();
+    this.currentIndex = idx;
+    const step = this.steps[idx];
+    this.mount.innerHTML = '';
+    this.mount.appendChild(step.render());
+    if (step.onEnter) step.onEnter();
+    if (typeof this.mount.scrollIntoView === 'function') {
+      const rm = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+      this.mount.scrollIntoView({ behavior: rm ? 'auto' : 'smooth', block: 'start' });
+    }
+    this.indicator.update(idx, this.#completedIdxSet());
+    this.#updateNav();
+    if (location.hash !== '#step-' + (idx + 1)) history.replaceState(null, '', '#step-' + (idx + 1));
+  }
+  #updateNav() {
+    const step = this.steps[this.currentIndex];
+    this.nav.prev.disabled = this.currentIndex === 0;
+    const isLast = this.currentIndex === this.steps.length - 1;
+    this.nav.next.style.visibility = isLast ? 'hidden' : 'visible';
+    const gated = !step.canAdvance() && !this.state.isCompleted(step.id);
+    this.nav.next.disabled = gated;
+    this.nav.next.title = gated ? '먼저 합쳐넣기를 해야 다음으로 갈 수 있어요' : '';
+  }
+  notifyStepCompleted() {
+    this.indicator.update(this.currentIndex, this.#completedIdxSet());
+    this.#updateNav();
+  }
+  next() {
+    const step = this.steps[this.currentIndex];
+    if (!step.canAdvance() && !this.state.isCompleted(step.id)) return;
+    if (step.canAdvance() && !this.state.isCompleted(step.id)) this.state.complete(step.id, 100);
+    this.render(this.currentIndex + 1);
+  }
+  prev() { this.render(this.currentIndex - 1); }
+}
+
+// ===== TutorialApp =====
+class TutorialApp {
+  constructor(els, storage, state) {
+    this.els = els; this.storage = storage; this.state = state;
+    this.wizard = null; this.indicator = null;
+  }
+  async init() {
+    await this.state.init();
+    this.indicator = new ProgressIndicator(['개념', '직접 합쳐보기', '정리']);
+    const inlineStep = new InlineStep(this.state, () => { if (this.wizard) this.wizard.notifyStepCompleted(); });
+    const steps = [
+      new ConceptStep(),
+      inlineStep,
+      new SummaryStep(this.state, () => this.restart()),
+    ];
+    this.wizard = new WizardController({
+      steps, state: this.state, indicator: this.indicator,
+      mount: this.els.stepMount,
+      nav: { prev: this.els.prevBtn, next: this.els.nextBtn },
+    });
+  }
+  start() {
+    this.els.progressMount.innerHTML = '';
+    this.els.progressMount.appendChild(this.indicator.render(0, this.#completedIdxSet()));
+    this.wizard.render(this.#stepFromHash());
+    window.addEventListener('popstate', () => this.wizard.render(this.#stepFromHash()));
+  }
+  #completedIdxSet() {
+    const set = new Set();
+    ['concept', 'inline', 'summary'].forEach((id, i) => { if (this.state.isCompleted(id)) set.add(i); });
+    return set;
+  }
+  #stepFromHash() {
+    const m = /^#step-(\d+)$/.exec(location.hash);
+    return m ? Math.max(0, Number(m[1]) - 1) : 0;
+  }
+  async restart() { await this.storage.clear(); location.hash = '#step-1'; location.reload(); }
+}
+
+// ===== 진입점 =====
+async function bootstrap() {
+  const stepMount = document.getElementById('step-container');
+  try {
+    const els = {
+      progressMount: document.getElementById('progress-container'),
+      stepMount,
+      prevBtn: document.getElementById('nav-prev'),
+      nextBtn: document.getElementById('nav-next'),
+    };
+    const storage = new StorageService();
+    const state = new TutorialState(storage);
+    const app = new TutorialApp(els, storage, state);
+    await app.init();
+    app.start();
+  } catch (err) {
+    if (stepMount) {
+      stepMount.innerHTML = '<section class="step"><h2 class="step__title">앗, 튜토리얼을 불러오지 못했어요</h2><p class="step__lead">페이지를 새로고침해 주세요.</p></section>';
+    }
+    console.error('[Inline Function] 초기화 실패:', err);
+  }
+}
+
+if (typeof document !== 'undefined') {
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', bootstrap);
+  } else {
+    bootstrap();
+  }
+}
+  </script>
+</body>
+</html>
